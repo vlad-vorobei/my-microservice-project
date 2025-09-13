@@ -49,9 +49,19 @@ module "ecr" {
 }
 
 module "eks" {
-  source      = "./modules/eks"
-  cluster_name = "lesson-7-eks"
-  subnet_ids   = module.vpc.public_subnet_ids
+  source = "./modules/eks"
+
+  cluster_name        = "lesson-7-eks"
+  cluster_version     = "1.30"
+  instance_type       = "t3.medium"
+  desired_size        = 2
+  min_size            = 1
+  max_size            = 3
+
+  node_subnet_ids     = module.vpc.private_subnet_ids
+
+  public_subnet_ids   = module.vpc.public_subnet_ids
+  private_subnet_ids  = module.vpc.private_subnet_ids
 }
 
 variable "aws_region" {
