@@ -5,13 +5,9 @@
 У ньому реалізовано:
 
 - Автоматичне створення AWS інфраструктури (VPC, EKS, ECR, S3 backend, DynamoDB).
-
 - Деплой Jenkins та Argo CD у кластер Kubernetes за допомогою Helm.
-
 - Автоматизовану збірку та пуш Docker-образів у ECR.
-
 - Оновлення Helm-чарту через Jenkins.
-
 - Continuous Delivery за допомогою Argo CD, який підхоплює зміни з Git та автоматично синхронізує кластер.
 
 
@@ -110,15 +106,12 @@ Argo CD (встановлений у кластері через Helm)
 Результат:
 
 - Створений кластер EKS у VPC
-
 - Створений ECR репозиторій
-
 - Налаштований S3 backend та DynamoDB для зберігання стейтів
 
 ### Крок 2: Деплой Jenkins через Helm (Terraform модуль)
 
 - Jenkins встановлюється у Kubernetes за допомогою Helm релізу `(modules/jenkins)`.
-
 - Налаштований для роботи з Kubernetes агентами (Kaniko).
 
 ```shell
@@ -129,7 +122,6 @@ Argo CD (встановлений у кластері через Helm)
 ### Крок 3: Деплой Argo CD через Helm (Terraform модуль)
 
 - Argo CD встановлюється у Kubernetes (modules/argo_cd).
-
 - Отримати початковий пароль адміністратора:
 
 ```shell
@@ -142,13 +134,9 @@ Argo CD (встановлений у кластері через Helm)
 Pipeline реалізує:
 
 1. Checkout коду з Git.
-
 2. Build & Push Docker-образу в Amazon ECR за допомогою Kaniko.
-
 3. Оновлення Helm-чарту (charts/django-app/values.yaml з новим тегом образу).
-
 4. Commit & Push змін у Git (main).
-
 5. Argo CD Sync автоматично застосовує зміни у кластері.
 
 ### Крок 5: Перевірка деплою
@@ -161,11 +149,8 @@ Pipeline реалізує:
 Результат:
 
 - Django застосунок задеплоєний у Kubernetes.
-
 - Доступний через LoadBalancer external IP.
-
 - HPA масштабує поди (2–6 при >70% CPU).
-
 - Оновлення автоматично розгортаються через Argo CD після коміту у Git.
 
 
@@ -212,18 +197,14 @@ Pipeline реалізує:
 Модуль jenkins для Jenkins:
 
 - Helm реліз Jenkins
-
 - Агент Kaniko для збірки Docker-образів
-
 - Доступ через LoadBalancer
 
 ### Argo CD
 Модуль agro_cd для Agro CD
 
 - Helm реліз Argo CD
-
 - Налаштовані Application + Repository ресурси
-
 - Слідкує за Git і синхронізує зміни автоматично
 
 ## Helm чарт Django
