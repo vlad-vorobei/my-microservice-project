@@ -1,41 +1,79 @@
-# Terraform & Kubernetes Project - Lesson 7
+# Terraform, Kubernetes & GitOps — Lesson 8
 
-Цей проєкт демонструє створення AWS інфраструктури за допомогою Terraform з використанням модульної архітектури, деплой Docker-образу в ECR та запуск Django застосунку в EKS за допомогою Helm-чарта.
+Цей проєкт демонструє побудову повного CI/CD пайплайну з використанням Terraform, Jenkins, ECR, Helm та Argo CD.
+
+У ньому реалізовано:
+
+- Автоматичне створення AWS інфраструктури (VPC, EKS, ECR, S3 backend, DynamoDB).
+
+- Деплой Jenkins та Argo CD у кластер Kubernetes за допомогою Helm.
+
+- Автоматизовану збірку та пуш Docker-образів у ECR.
+
+- Оновлення Helm-чарту через Jenkins.
+
+- Continuous Delivery за допомогою Argo CD, який підхоплює зміни з Git та автоматично синхронізує кластер.
+
 
 ## Структура проєкту
 ```
-lesson-6/
+lesson-8-9/
 │
-├── main.tf                  # Підключення модулів
-├── backend.tf               # Налаштування бекенду для стейтів (S3 + DynamoDB)
-├── outputs.tf               # Загальне виведення ресурсів
-├── README.md                # Документація проєкту
+├── main.tf                  # Головний файл для підключення модулів
+├── backend.tf               # Налаштування бекенду для стейтів (S3 + DynamoDB
+├── outputs.tf               # Загальні виводи ресурсів
 │
-├── modules/                 # Модулі Terraform
-│   ├── s3-backend/          # S3 + DynamoDB для зберігання стейтів
-│   ├── vpc/                 # VPC, сабнети, маршрути, NAT, IGW
-│   ├── ecr/                 # ECR репозиторій
-│   └── eks/                 # EKS кластер та Node Group
-│
-├── charts/                  # Helm чарти
-│   └── django-app/
-│       ├── Chart.yaml
-│       ├── values.yaml
-│       └── templates/
-│           ├── deployment.yaml
-│           ├── service.yaml
-│           ├── configmap.yaml
-│           └── hpa.yaml
-│
-├── app/                     # Django застосунок
-│   ├── manage.py
-│   ├── config/
-│   └── staticfiles/
-│
-├── Dockerfile               # Docker-образ для Django
-├── docker-compose.yml       # Локальний запуск (dev)
-└── .env                     # Змінні середовища
-
+├── modules/                 # Каталог з усіма модулями
+│   ├── s3-backend/          # Модуль для S3 та DynamoDB
+│   │   ├── s3.tf            # Створення S3-бакета
+│   │   ├── dynamodb.tf      # Створення DynamoDB
+│   │   ├── variables.tf     # Змінні для S3
+│   │   └── outputs.tf       # Виведення інформації про S3 та DynamoDB
+│   │
+│   ├── vpc/                 # Модуль для VPC
+│   │   ├── vpc.tf           # Створення VPC, підмереж, Internet Gateway
+│   │   ├── routes.tf        # Налаштування маршрутизації
+│   │   ├── variables.tf     # Змінні для VPC
+│   │   └── outputs.tf  
+│   ├── ecr/                 # Модуль для ECR
+│   │   ├── ecr.tf           # Створення ECR репозиторію
+│   │   ├── variables.tf     # Змінні для ECR
+│   │   └── outputs.tf       # Виведення URL репозиторію
+│   │
+│   ├── eks/                      # Модуль для Kubernetes кластера
+│   │   ├── eks.tf                # Створення кластера
+│   │   ├── aws_ebs_csi_driver.tf # Встановлення плагіну csi drive
+│   │   ├── variables.tf     # Змінні для EKS
+│   │   └── outputs.tf       # Виведення інформації про кластер
+│   │
+│   ├── jenkins/             # Модуль для Helm-установки Jenkins
+│   │   ├── jenkins.tf       # Helm release для Jenkins
+│   │   ├── variables.tf     # Змінні (ресурси, креденшели, values)
+│   │   ├── providers.tf     # Оголошення провайдерів
+│   │   ├── values.yaml      # Конфігурація jenkins
+│   │   └── outputs.tf       # Виводи (URL, пароль адміністратора)
+│   │ 
+│   └── argo_cd/             # ✅ Новий модуль для Helm-установки Argo CD
+│       ├── jenkins.tf       # Helm release для Jenkins
+│       ├── variables.tf     # Змінні (версія чарта, namespace, repo URL тощо)
+│       ├── providers.tf     # Kubernetes+Helm.  переносимо з модуля jenkins
+│       ├── values.yaml      # Кастомна конфігурація Argo CD
+│       ├── outputs.tf       # Виводи (hostname, initial admin password)
+│		    └──charts/                  # Helm-чарт для створення app'ів
+│ 	 	    ├── Chart.yaml
+│	  	    ├── values.yaml          # Список applications, repositories
+│			    └── templates/
+│		        ├── application.yaml
+│		        └── repository.yaml
+└── charts/
+    └── django-app/
+        ├── templates/
+        │   ├── deployment.yaml
+        │   ├── service.yaml
+        │   ├── configmap.yaml
+        │   └── hpa.yaml
+        ├── Chart.yaml
+        └── values.yaml     # ConfigMap зі змінними середовища
 ```
 
 ## Швидкий старт
@@ -49,6 +87,9 @@ AWS CLI з налаштованими credentials
     Helm >= 3
 ```
 
+Jenkins (встановлений у кластері через Helm)
+Argo CD (встановлений у кластері через Helm)
+
 Доступ до AWS акаунту з правами на створення EKS/ECR/VPC
 
 
@@ -60,7 +101,7 @@ AWS CLI з налаштованими credentials
 ВАЖЛИВО: Змініть `bucket_name` в main.tf і `bucket` в backend.ff на унікальне ім'я
 
 ```shell
-    cd lesson-7
+    cd lesson-8-9
     terraform init
     terraform plan
     terraform apply
@@ -74,49 +115,59 @@ AWS CLI з налаштованими credentials
 
 - Налаштований S3 backend та DynamoDB для зберігання стейтів
 
+### Крок 2: Деплой Jenkins через Helm (Terraform модуль)
 
-### Крок 2: Побудова і пуш Docker-образу
+- Jenkins встановлюється у Kubernetes за допомогою Helm релізу `(modules/jenkins)`.
+
+- Налаштований для роботи з Kubernetes агентами (Kaniko).
+
 ```shell
-    # Отримати логін для ECR
-    aws ecr get-login-password --region us-west-2 \
-      | docker login --username AWS --password-stdin <account_id>.dkr.ecr.us-west-2.amazonaws.com
-    
-    # Зібрати образ
-    docker build -t django-app .
-    
-    # Тегування та пуш
-    docker tag django-app:latest <ECR_REPO_URL>:latest
-    docker push <ECR_REPO_URL>:latest
+    kubectl get pods -n jenkins
+    kubectl get svc -n jenkins
 ```
 
-### Крок 3: Налаштування доступу до кластеру
+### Крок 3: Деплой Argo CD через Helm (Terraform модуль)
+
+- Argo CD встановлюється у Kubernetes (modules/argo_cd).
+
+- Отримати початковий пароль адміністратора:
+
 ```shell
-    aws eks update-kubeconfig --region us-west-2 --name lesson-7-eks
-    kubectl get nodes
+    kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
 ```
 
-### Крок 4: Деплой Django у кластер
+- Доступ здійснюється через LoadBalancer або port-forward.
+
+### Крок 4: CI/CD пайплайн (Jenkinsfile)
+Pipeline реалізує:
+
+1. Checkout коду з Git.
+
+2. Build & Push Docker-образу в Amazon ECR за допомогою Kaniko.
+
+3. Оновлення Helm-чарту (charts/django-app/values.yaml з новим тегом образу).
+
+4. Commit & Push змін у Git (main).
+
+5. Argo CD Sync автоматично застосовує зміни у кластері.
+
+### Крок 5: Перевірка деплою
 ```shell
-    cd charts/django-app
-    helm install django .
+    kubectl get pods
+    kubectl get svc django-app
+    kubectl get hpa
 ```
 
 Результат:
 
-- Deployment із Django-образом
+- Django застосунок задеплоєний у Kubernetes.
 
-- Service типу LoadBalancer (отримує публічний IP)
+- Доступний через LoadBalancer external IP.
 
-- ConfigMap з env змінними
+- HPA масштабує поди (2–6 при >70% CPU).
 
-- HorizontalPodAutoscaler (2–6 реплік, >70% CPU)
+- Оновлення автоматично розгортаються через Argo CD після коміту у Git.
 
-### Крок 5: Перевірка
-```shell
-    kubectl get svc
-    kubectl get pods
-    kubectl get hpa
-```
 
 ## Опис модулів
 ### S3-Backend модуль
@@ -156,6 +207,24 @@ AWS CLI з налаштованими credentials
 - Node Group (EC2 t3.medium)
 - IAM роли для кластера та нод
 - Теги для сабнетів (LoadBalancer support)
+
+### Jenkins
+Модуль jenkins для Jenkins:
+
+- Helm реліз Jenkins
+
+- Агент Kaniko для збірки Docker-образів
+
+- Доступ через LoadBalancer
+
+### Argo CD
+Модуль agro_cd для Agro CD
+
+- Helm реліз Argo CD
+
+- Налаштовані Application + Repository ресурси
+
+- Слідкує за Git і синхронізує зміни автоматично
 
 ## Helm чарт Django
 

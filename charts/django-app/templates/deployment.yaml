@@ -2,8 +2,10 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ .Release.Name }}-django
+  labels:
+    app: {{ .Release.Name }}-django
 spec:
-  replicas: 2
+  replicas: {{ .Values.replicaCount | default 2 }}
   selector:
     matchLabels:
       app: {{ .Release.Name }}-django

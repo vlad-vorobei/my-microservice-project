@@ -1,6 +1,6 @@
 apiVersion: v2
 name: django-app
-description: Django on EKS
+description: Django application deployed on EKS with CI/CD
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: "1.0"

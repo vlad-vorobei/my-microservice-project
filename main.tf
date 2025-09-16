@@ -64,6 +64,25 @@ module "eks" {
   private_subnet_ids  = module.vpc.private_subnet_ids
 }
 
+module "jenkins" {
+  source = "./modules/jenkins"
+
+  cluster_name           = module.eks.cluster_name
+  jenkins_admin_password = var.jenkins_admin_password
+
+  depends_on = [module.eks]
+}
+
+module "argo_cd" {
+  source = "./modules/argo_cd"
+
+  cluster_name          = module.eks.cluster_name
+  argocd_admin_password = var.argocd_admin_password
+  github_repo_url       = var.github_repo_url
+
+  depends_on = [module.eks]
+}
+
 variable "aws_region" {
   description = "AWS region"
   type        = string
@@ -74,4 +93,24 @@ variable "bucket_name" {
   description = "S3 bucket name for saving tfstate"
   type        = string
   default     = "super-tf-state-bucket-nomad-goit-lesson-5"
+}
+
+variable "jenkins_admin_password" {
+  description = "Jenkins admin password"
+  type        = string
+  default     = "admin123"
+  sensitive   = true
+}
+
+variable "argocd_admin_password" {
+  description = "Argo CD admin password"
+  type        = string
+  default     = "admin123"
+  sensitive   = true
+}
+
+variable "github_repo_url" {
+  description = "GitHub repository URL for the application"
+  type        = string
+  default     = "https://github.com/vlad-vorobei/my-microservice-project.git"
 }
