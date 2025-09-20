@@ -23,6 +23,13 @@ USE_AURORA="false"
 DB_ENGINE="postgres"
 DB_PASSWORD="changeme123!"
 
+# Monitoring configuration (optional)
+ENABLE_MONITORING="false"
+GRAFANA_PASSWORD="admin123"
+
+# Bootstrap configuration
+BOOTSTRAP_MODE="false"
+
 # Skip steps configuration
 SKIP_STEPS=""
 
@@ -34,6 +41,89 @@ should_skip_step() {
     else
         return 1  # Don't skip this step
     fi
+}
+
+# Function to check and auto-bootstrap S3 backend
+auto_bootstrap_s3() {
+    local bucket_name="super-tf-state-bucket-nomad-goit-lesson-5-vlad-2025"
+    
+    print_info "Checking S3 backend status..."
+    
+    # Check if S3 bucket exists
+    if ! aws s3 ls "s3://$bucket_name" >/dev/null 2>&1; then
+        print_warning "S3 bucket doesn't exist. Auto-bootstrapping..."
+        
+        # Run foundation with local backend first
+        cd 01-foundation || exit 1
+        
+        print_info "Stage 1: Creating S3 bucket with local backend"
+        terraform init
+        terraform plan -out=tfplan
+        terraform apply tfplan
+        
+        print_success "S3 bucket created!"
+        
+        # Migrate to S3 backend
+        print_info "Stage 2: Migrating to S3 backend"
+        
+        # Update backend configuration
+        cat > backend.tf << 'EOF'
+# S3 backend configuration (auto-migrated from local)
+terraform {
+  backend "s3" {
+    bucket       = "super-tf-state-bucket-nomad-goit-lesson-5-vlad-2025"
+    key          = "01-foundation/terraform.tfstate"
+    region       = "us-west-2"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
+EOF
+        
+        # Migrate state
+        terraform init -migrate-state -force-copy
+        
+        print_success "Foundation auto-bootstrapped to S3 backend!"
+        cd - >/dev/null || exit 1
+        
+        return 0
+    fi
+    
+    # Check if foundation state exists in S3
+    if ! aws s3 ls "s3://$bucket_name/01-foundation/terraform.tfstate" >/dev/null 2>&1; then
+        print_warning "Foundation state not in S3. Auto-migrating..."
+        
+        cd 01-foundation || exit 1
+        
+        # Update backend configuration if needed
+        if ! grep -q 'backend "s3"' backend.tf; then
+            cat > backend.tf << 'EOF'
+# S3 backend configuration (auto-migrated from local)
+terraform {
+  backend "s3" {
+    bucket       = "super-tf-state-bucket-nomad-goit-lesson-5-vlad-2025"
+    key          = "01-foundation/terraform.tfstate"
+    region       = "us-west-2"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
+EOF
+        fi
+        
+        # Migrate existing local state to S3
+        if [ -f "terraform.tfstate" ]; then
+            terraform init -migrate-state -force-copy
+        else
+            terraform init
+        fi
+        
+        print_success "Foundation state migrated to S3!"
+        cd - >/dev/null || exit 1
+    fi
+    
+    print_success "S3 backend is ready!"
+    return 0
 }
 
 # Function to parse command line arguments
@@ -60,13 +150,25 @@ parse_arguments() {
                 DB_PASSWORD="$2"
                 shift 2
                 ;;
+            --with-monitoring)
+                ENABLE_MONITORING="true"
+                shift
+                ;;
+            --grafana-password)
+                GRAFANA_PASSWORD="$2"
+                shift 2
+                ;;
+            --bootstrap)
+                BOOTSTRAP_MODE="true"
+                shift
+                ;;
             --skip)
                 SKIP_STEPS="$2"
                 shift 2
                 ;;
             *)
                 echo "Unknown option: $1"
-                echo "Usage: $0 [--with-database] [--aurora] [--mysql|--postgres] [--db-password PASSWORD] [--skip STEPS]"
+                echo "Usage: $0 [OPTIONS]"
                 echo ""
                 echo "Database options:"
                 echo "  --with-database     Enable database creation"
@@ -75,16 +177,24 @@ parse_arguments() {
                 echo "  --postgres         Use PostgreSQL engine"
                 echo "  --db-password PWD  Set database password (default: changeme123!)"
                 echo ""
+                echo "Monitoring options:"
+                echo "  --with-monitoring   Enable Prometheus + Grafana monitoring"
+                echo "  --grafana-password PWD  Set Grafana password (default: admin123)"
+                echo ""
+                echo "Bootstrap options:"
+                echo "  --bootstrap        Manual bootstrap mode (automatic by default)"
+                echo ""
                 echo "Skip options:"
                 echo "  --skip STEPS       Skip deployment steps (comma-separated)"
                 echo "                     Available steps: foundation,kubernetes,applications"
                 echo ""
                 echo "Examples:"
-                echo "  $0 --with-database --postgres"
-                echo "  $0 --with-database --aurora --mysql --db-password mypass123"
+                echo "  $0                 # Full deployment (auto-bootstrap included)"
+                echo "  $0 --with-database --postgres --with-monitoring"
+                echo "  $0 --with-database --with-monitoring --grafana-password mypass"
                 echo "  $0 --skip foundation,kubernetes"
-                echo "  $0 --skip applications"
-                echo "  $0 --with-database --postgres --skip foundation"
+                echo ""
+                echo "Note: S3 backend bootstrap is now AUTOMATIC! No manual steps needed."
                 exit 1
                 ;;
         esac
@@ -101,6 +211,14 @@ print_header() {
         echo -e "${CYAN}📊 Database Configuration:${NC}"
         echo "  Engine: $DB_ENGINE"
         echo "  Type: $([ "$USE_AURORA" = "true" ] && echo "Aurora Cluster" || echo "Standard RDS")"
+        echo "  Password: [HIDDEN]"
+        echo
+    fi
+    
+    if [ "$ENABLE_MONITORING" = "true" ]; then
+        echo -e "${CYAN}📈 Monitoring Configuration:${NC}"
+        echo "  Prometheus: Enabled"
+        echo "  Grafana: Enabled"
         echo "  Password: [HIDDEN]"
         echo
     fi
@@ -425,6 +543,37 @@ get_database_info() {
     fi
 }
 
+# Function to get monitoring information
+get_monitoring_info() {
+    if [ "$ENABLE_MONITORING" = "true" ]; then
+        echo -e "\n${CYAN}📈 Monitoring Access:${NC}"
+        
+        # Get Grafana external IP
+        GRAFANA_IP=$(kubectl get svc monitoring-grafana -n monitoring -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null)
+        
+        if [ -n "$GRAFANA_IP" ]; then
+            echo -e "${GREEN}✅ Grafana is accessible at: http://$GRAFANA_IP:3000${NC}"
+            echo "📈 Grafana URL: http://$GRAFANA_IP:3000"
+            echo "Username: admin"
+            echo "Password: [Use the password you set]"
+        else
+            echo -e "${YELLOW}⚠️  Grafana LoadBalancer external IP not yet available${NC}"
+            echo "Please wait a few minutes and check: kubectl get svc monitoring-grafana -n monitoring"
+        fi
+        
+        # Get Prometheus external IP
+        PROMETHEUS_IP=$(kubectl get svc monitoring-kube-prometheus-prometheus -n monitoring -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null)
+        
+        if [ -n "$PROMETHEUS_IP" ]; then
+            echo -e "${GREEN}✅ Prometheus is accessible at: http://$PROMETHEUS_IP:9090${NC}"
+            echo "📊 Prometheus URL: http://$PROMETHEUS_IP:9090"
+        else
+            echo -e "${YELLOW}⚠️  Prometheus LoadBalancer external IP not yet available${NC}"
+            echo "Please wait a few minutes and check: kubectl get svc monitoring-kube-prometheus-prometheus -n monitoring"
+        fi
+    fi
+}
+
 # Function to show access information
 show_access_info() {
     print_step "7" "Access Information"
@@ -440,6 +589,9 @@ show_access_info() {
     
     # Show database info if created
     get_database_info
+    
+    # Show monitoring info if enabled
+    get_monitoring_info
     
     echo -e "\n${CYAN}📊 Monitoring Commands:${NC}"
     echo "Pods: kubectl get pods"
@@ -461,18 +613,49 @@ show_access_info() {
     if [ "$CREATE_DATABASE" = "true" ]; then
         echo "5. Connect to your database using the credentials above"
     fi
+    
+    if [ "$ENABLE_MONITORING" = "true" ]; then
+        echo "6. Access Grafana dashboards for monitoring and metrics"
+        echo "7. Use Prometheus for advanced metrics queries"
+    fi
 }
 
 # Main execution
 parse_arguments "$@"
+
+# Handle bootstrap mode (kept for manual use if needed)
+if [ "$BOOTSTRAP_MODE" = "true" ]; then
+    echo -e "${BLUE}🚀 Running Manual Bootstrap Mode${NC}"
+    echo -e "${YELLOW}This will set up S3 backend for Terraform state management${NC}"
+    echo ""
+    ./bootstrap.sh
+    exit 0
+fi
+
 print_header
 
 # Check prerequisites
 check_prerequisites
 
+# Auto-bootstrap S3 backend if needed (unless foundation is skipped)
+if ! should_skip_step "foundation"; then
+    auto_bootstrap_s3
+fi
+
 # Deploy infrastructure layers
 if ! should_skip_step "foundation"; then
-    deploy_infrastructure_layer "Foundation Layer" "01-foundation"
+    # Check if foundation was already deployed during auto-bootstrap
+    if aws s3 ls "s3://super-tf-state-bucket-nomad-goit-lesson-5-vlad-2025/01-foundation/terraform.tfstate" >/dev/null 2>&1; then
+        print_success "Foundation Layer already deployed (auto-bootstrapped)"
+        
+        # Show outputs
+        cd 01-foundation || exit 1
+        echo -e "\n${CYAN}📋 Foundation Layer Outputs:${NC}"
+        terraform output
+        cd - >/dev/null || exit 1
+    else
+        deploy_infrastructure_layer "Foundation Layer" "01-foundation"
+    fi
 else
     echo -e "${YELLOW}⏭️  Skipping Foundation Layer deployment${NC}"
 fi
@@ -501,6 +684,8 @@ terraform plan \
     -var="use_aurora=$USE_AURORA" \
     -var="db_engine=$DB_ENGINE" \
     -var="db_password=$DB_PASSWORD" \
+    -var="enable_monitoring=$ENABLE_MONITORING" \
+    -var="grafana_admin_password=$GRAFANA_PASSWORD" \
     -out=tfplan
 
 echo "Applying deployment..."

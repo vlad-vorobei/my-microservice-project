@@ -93,6 +93,42 @@ wait_for_deletion() {
         print_info "Deleting ArgoCD..."
         helm uninstall argocd --namespace argocd >/dev/null 2>&1 || true
 
+        # Delete Monitoring Stack (Prometheus + Grafana)
+        print_info "Deleting Monitoring Stack..."
+        helm uninstall monitoring --namespace monitoring >/dev/null 2>&1 || true
+        
+        # Clean up monitoring CRDs (Custom Resource Definitions)
+        print_info "Cleaning up Prometheus CRDs..."
+        kubectl delete crd alertmanagerconfigs.monitoring.coreos.com >/dev/null 2>&1 || true
+        kubectl delete crd alertmanagers.monitoring.coreos.com >/dev/null 2>&1 || true
+        kubectl delete crd podmonitors.monitoring.coreos.com >/dev/null 2>&1 || true
+        kubectl delete crd probes.monitoring.coreos.com >/dev/null 2>&1 || true
+        kubectl delete crd prometheuses.monitoring.coreos.com >/dev/null 2>&1 || true
+        kubectl delete crd prometheusrules.monitoring.coreos.com >/dev/null 2>&1 || true
+        kubectl delete crd servicemonitors.monitoring.coreos.com >/dev/null 2>&1 || true
+        kubectl delete crd thanosrulers.monitoring.coreos.com >/dev/null 2>&1 || true
+        
+        # Delete specific LoadBalancer services to prevent orphaned ELBs
+        print_info "Cleaning up LoadBalancer services..."
+        kubectl delete svc django-app-loadbalancer -n default >/dev/null 2>&1 || true
+        kubectl delete svc jenkins -n jenkins >/dev/null 2>&1 || true
+        kubectl delete svc argocd-server -n argocd >/dev/null 2>&1 || true
+        kubectl delete svc monitoring-grafana -n monitoring >/dev/null 2>&1 || true
+        kubectl delete svc monitoring-kube-prometheus-prometheus -n monitoring >/dev/null 2>&1 || true
+        
+        # Clean up persistent volumes and claims
+        print_info "Cleaning up persistent volumes..."
+        kubectl delete pvc --all -n jenkins >/dev/null 2>&1 || true
+        kubectl delete pvc --all -n argocd >/dev/null 2>&1 || true
+        kubectl delete pvc --all -n monitoring >/dev/null 2>&1 || true
+        kubectl delete pvc --all -n default >/dev/null 2>&1 || true
+        
+        # Delete namespaces (they should auto-delete, but ensure cleanup)
+        print_info "Cleaning up namespaces..."
+        kubectl delete namespace jenkins >/dev/null 2>&1 || true
+        kubectl delete namespace argocd >/dev/null 2>&1 || true
+        kubectl delete namespace monitoring >/dev/null 2>&1 || true
+
         print_success "Kubernetes applications deleted"
     }
 
@@ -217,6 +253,58 @@ delete_rds_resources() {
     fi
     
     print_success "RDS resources cleanup completed"
+}
+
+# Function to clean up orphaned AWS resources
+cleanup_orphaned_resources() {
+    print_status "🧹 Cleaning Up Orphaned AWS Resources"
+    print_status "====================================="
+    
+    # Clean up orphaned EBS volumes
+    print_info "Checking for orphaned EBS volumes..."
+    local volumes=$(aws ec2 describe-volumes --region "$AWS_REGION" --query 'Volumes[?Tags[?Key==`Environment` && Value==`lesson-7`] && State==`available`].VolumeId' --output text 2>/dev/null)
+    if [ -n "$volumes" ]; then
+        for volume_id in $volumes; do
+            print_info "Deleting orphaned EBS volume: $volume_id"
+            aws ec2 delete-volume --volume-id "$volume_id" --region "$AWS_REGION" >/dev/null 2>&1 || true
+        done
+    fi
+    
+    # Clean up orphaned Load Balancers
+    print_info "Checking for orphaned Load Balancers..."
+    local albs=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" --query 'LoadBalancers[?contains(LoadBalancerName, `k8s`)].LoadBalancerArn' --output text 2>/dev/null)
+    if [ -n "$albs" ]; then
+        for alb_arn in $albs; do
+            print_info "Deleting orphaned Load Balancer: $alb_arn"
+            aws elbv2 delete-load-balancer --load-balancer-arn "$alb_arn" --region "$AWS_REGION" >/dev/null 2>&1 || true
+        done
+        
+        # Wait for ALBs to be deleted before cleaning target groups
+        print_info "Waiting for Load Balancers to be deleted..."
+        sleep 30
+    fi
+    
+    # Clean up orphaned Target Groups
+    print_info "Checking for orphaned Target Groups..."
+    local tgs=$(aws elbv2 describe-target-groups --region "$AWS_REGION" --query 'TargetGroups[?contains(TargetGroupName, `k8s`)].TargetGroupArn' --output text 2>/dev/null)
+    if [ -n "$tgs" ]; then
+        for tg_arn in $tgs; do
+            print_info "Deleting orphaned Target Group: $tg_arn"
+            aws elbv2 delete-target-group --target-group-arn "$tg_arn" --region "$AWS_REGION" >/dev/null 2>&1 || true
+        done
+    fi
+    
+    # Clean up orphaned Security Groups (retry after other resources are deleted)
+    print_info "Final security group cleanup..."
+    local sgs=$(aws ec2 describe-security-groups --region "$AWS_REGION" --query 'SecurityGroups[?Tags[?Key==`Environment` && Value==`lesson-7`] && GroupName!=`default`].GroupId' --output text 2>/dev/null)
+    if [ -n "$sgs" ]; then
+        for sg_id in $sgs; do
+            print_info "Deleting orphaned security group: $sg_id"
+            aws ec2 delete-security-group --group-id "$sg_id" --region "$AWS_REGION" >/dev/null 2>&1 || true
+        done
+    fi
+    
+    print_success "Orphaned resources cleanup completed"
 }
 
 # Function to delete ECR repository
@@ -472,6 +560,33 @@ verify_cleanup() {
         print_success "No project Elastic IPs found"
     fi
     
+    # Check EBS volumes
+    local volumes=$(aws ec2 describe-volumes --region "$AWS_REGION" --query 'Volumes[?Tags[?Key==`Environment` && Value==`lesson-7`] && State!=`deleted`].VolumeId' --output text 2>/dev/null)
+    if [ -n "$volumes" ]; then
+        print_error "EBS volumes still exist: $volumes"
+        ((errors++))
+    else
+        print_success "No project EBS volumes found"
+    fi
+    
+    # Check Load Balancers (ALB/NLB)
+    local albs=$(aws elbv2 describe-load-balancers --region "$AWS_REGION" --query 'LoadBalancers[?contains(LoadBalancerName, `lesson-7`) || contains(LoadBalancerName, `k8s`)].LoadBalancerArn' --output text 2>/dev/null)
+    if [ -n "$albs" ]; then
+        print_error "Load Balancers still exist: $albs"
+        ((errors++))
+    else
+        print_success "No project Load Balancers found"
+    fi
+    
+    # Check Target Groups
+    local tgs=$(aws elbv2 describe-target-groups --region "$AWS_REGION" --query 'TargetGroups[?contains(TargetGroupName, `lesson-7`) || contains(TargetGroupName, `k8s`)].TargetGroupArn' --output text 2>/dev/null)
+    if [ -n "$tgs" ]; then
+        print_error "Target Groups still exist: $tgs"
+        ((errors++))
+    else
+        print_success "No project Target Groups found"
+    fi
+    
     if [ $errors -eq 0 ]; then
         print_success "🎉 All AWS resources have been deleted successfully!"
         return 0
@@ -529,6 +644,10 @@ main() {
     echo
     
     cleanup_local_state
+    echo
+    
+    # Clean up any orphaned resources
+    cleanup_orphaned_resources
     echo
     
     # Verify cleanup

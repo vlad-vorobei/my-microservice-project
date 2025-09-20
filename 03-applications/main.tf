@@ -151,6 +151,19 @@ variable "db_password" {
   default     = "changeme123!"
 }
 
+variable "enable_monitoring" {
+  description = "Enable Prometheus and Grafana monitoring"
+  type        = bool
+  default     = false
+}
+
+variable "grafana_admin_password" {
+  description = "Grafana admin password"
+  type        = string
+  sensitive   = true
+  default     = "admin123"
+}
+
 # Simple RDS Database (optional)
 module "database" {
   count  = var.create_database ? 1 : 0
@@ -182,6 +195,14 @@ module "database" {
     Environment = "lesson-7"
     Project     = "microservice"
   }
+}
+
+# Simple Monitoring (Prometheus + Grafana)
+module "monitoring" {
+  count  = var.enable_monitoring ? 1 : 0
+  source = "./modules/prometheus"
+
+  grafana_admin_password = var.grafana_admin_password
 }
 
 

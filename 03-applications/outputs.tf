@@ -42,6 +42,22 @@ output "database_port" {
   value       = var.create_database ? module.database[0].port : null
 }
 
+# Monitoring outputs
+output "monitoring_namespace" {
+  description = "Monitoring namespace"
+  value       = var.enable_monitoring ? module.monitoring[0].namespace : null
+}
+
+output "grafana_service_name" {
+  description = "Grafana service name"
+  value       = var.enable_monitoring ? module.monitoring[0].grafana_service_name : null
+}
+
+output "prometheus_service_name" {
+  description = "Prometheus service name"
+  value       = var.enable_monitoring ? module.monitoring[0].prometheus_service_name : null
+}
+
 output "database_name" {
   description = "Database name"
   value       = var.create_database ? module.database[0].database_name : null

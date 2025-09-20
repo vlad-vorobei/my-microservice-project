@@ -22,14 +22,15 @@ Project/
 │   └── modules/
 │       ├── ecr/            # Container registry
 │       └── eks/            # Kubernetes cluster + EBS CSI
-├── 03-applications/        # Layer 3: Jenkins + ArgoCD + RDS
-│   ├── main.tf             # CI/CD tools + Database
+├── 03-applications/        # Layer 3: Jenkins + ArgoCD + RDS + Monitoring
+│   ├── main.tf             # CI/CD tools + Database + Monitoring
 │   ├── backend.tf          # S3 backend
 │   ├── outputs.tf          # Application outputs
 │   └── modules/
 │       ├── jenkins/        # Jenkins Helm chart
 │       ├── argo_cd/        # ArgoCD Helm chart
-│       └── rds/            # Universal RDS module
+│       ├── rds/            # Universal RDS module
+│       └── prometheus/     # Prometheus + Grafana monitoring
 ├── django-app/             # Django application
 │   ├── app/                # Django app code
 │   ├── myproject/          # Django project settings
@@ -59,15 +60,18 @@ Project/
 ### Deploy Everything
 
 ```bash
-# Deploy complete infrastructure + application
+# Deploy complete infrastructure + application (auto-bootstrap included)
 ./deploy.sh
 ```
 
-This will deploy:
-- Foundation layer (S3, VPC, DynamoDB)
-- Kubernetes layer (ECR, EKS, EBS CSI)
-- Applications layer (Jenkins, ArgoCD, optional RDS database)
-- Django app with public AWS access
+This will **automatically**:
+- **Bootstrap S3 backend** (if needed)
+- Deploy Foundation layer (S3, VPC, DynamoDB)
+- Deploy Kubernetes layer (ECR, EKS, EBS CSI)
+- Deploy Applications layer (Jenkins, ArgoCD, optional RDS database, optional monitoring)
+- Deploy Django app with public AWS access
+
+**No manual bootstrap needed!** The script handles the S3 backend setup automatically.
 
 ### Deploy Only Application (if infrastructure exists)
 
@@ -127,6 +131,7 @@ kubectl port-forward svc/django-app 8000:80
 - **Jenkins** - CI/CD pipeline management (v2.462.3-jdk17)
 - **ArgoCD** - GitOps continuous deployment
 - **RDS Database** - Universal database module (Aurora or standard RDS)
+- **Prometheus + Grafana** - Monitoring and visualization (optional)
 - **Helm Chart** - Kubernetes deployment configuration
 - **LoadBalancer Service** - AWS LoadBalancer for external access
 - **Ingress** - ALB Ingress for advanced routing
@@ -167,6 +172,10 @@ kubectl get ingress
 
 # View logs
 kubectl logs -l app.kubernetes.io/name=django-app
+
+# Check monitoring (if enabled)
+kubectl get pods -n monitoring
+kubectl get svc -n monitoring
 ```
 
 ### Scale Application
@@ -217,6 +226,51 @@ terraform output database_endpoint
 psql -h <endpoint> -U dbadmin -d appdb
 mysql -h <endpoint> -u dbadmin -p appdb
 ```
+
+## Monitoring Module (Prometheus + Grafana)
+
+The project includes simple monitoring with Prometheus and Grafana for observing your Kubernetes cluster and applications.
+
+### Enable Monitoring
+To deploy with monitoring, use these simple commands:
+
+```bash
+# Deploy with monitoring
+./deploy.sh --with-monitoring
+
+# Deploy with database and monitoring
+./deploy.sh --with-database --postgres --with-monitoring
+
+# Deploy with custom Grafana password
+./deploy.sh --with-monitoring --grafana-password "mySecurePassword123"
+```
+
+### Monitoring Features
+- **Prometheus**: Collects metrics from Kubernetes cluster and applications
+- **Grafana**: Provides beautiful dashboards for visualization
+- **Pre-built Dashboards**: Kubernetes cluster overview, node metrics, pod status
+- **LoadBalancer Access**: External access to both Prometheus and Grafana
+- **Simple Setup**: One command enables complete monitoring stack
+
+### Monitoring Access
+```bash
+# Get Grafana URL (after deployment)
+kubectl get svc monitoring-grafana -n monitoring
+
+# Get Prometheus URL (after deployment)
+kubectl get svc monitoring-kube-prometheus-prometheus -n monitoring
+
+# Default Grafana credentials
+# Username: admin
+# Password: admin123 (or your custom password)
+```
+
+### What You Can Monitor
+- **Cluster Health**: CPU, memory, disk usage across nodes
+- **Pod Status**: Running, pending, failed pods
+- **Application Metrics**: Request rates, response times, errors
+- **Resource Usage**: Per-namespace and per-pod resource consumption
+- **Network Traffic**: Ingress/egress traffic patterns
 
 ## Development
 
