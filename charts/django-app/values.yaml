@@ -1,27 +1,83 @@
+# Default values for django-app
 replicaCount: 2
 
 image:
-  repository: 123456789012.dkr.ecr.us-west-2.amazonaws.com/lesson-5-ecr
-  tag: "latest"
+  repository: lesson-7-ecr
   pullPolicy: IfNotPresent
+  tag: "latest"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext:
+  fsGroup: 2000
+
+securityContext:
+  capabilities:
+    drop:
+    - ALL
+  readOnlyRootFilesystem: false
+  runAsNonRoot: true
+  runAsUser: 1000
 
 service:
-  type: LoadBalancer
-  port: 8000
+  type: ClusterIP
+  port: 80
+  targetPort: 8000
+
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+  hosts:
+    - host: django-app.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
 
 resources:
-  requests:
-    cpu: "100m"
-    memory: "128Mi"
   limits:
-    cpu: "500m"
-    memory: "256Mi"
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 250m
+    memory: 256Mi
 
-config:
-  POSTGRES_HOST: "db"
-  POSTGRES_PORT: "5432"
-  POSTGRES_USER: "postgres"
-  POSTGRES_DB: "db"
-  POSTGRES_PASSWORD: "postgres"
-  DJANGO_SECRET_KEY: "super_secret_key"
-  DJANGO_DEBUG: "1"
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+# Environment variables
+env:
+  DEBUG: "False"
+  ENVIRONMENT: "production"
+  VERSION: "1.0.0"
+  SECRET_KEY: "your-secret-key-here"
+
+# Health check configuration
+healthCheck:
+  enabled: true
+  path: /health
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3

@@ -1,0 +1,32 @@
+# Jenkins Helm Chart Values
+# Custom configuration for Jenkins deployment
+
+controller:
+  admin:
+    username: "${jenkins_admin_user}"
+    password: "${jenkins_admin_password}"
+  serviceType: LoadBalancer
+  image:
+    repository: "jenkins/jenkins"
+    tag: "2.462.3-jdk17"
+  
+  # Plugin configuration
+  installPlugins:
+    - "kubernetes:latest"
+    - "workflow-aggregator:latest"
+    - "git:latest"
+
+# Persistence configuration
+persistence:
+  enabled: true
+  size: 8Gi
+  storageClass: "gp2"
+
+# Resource limits
+resources:
+  requests:
+    memory: "1Gi"
+    cpu: "500m"
+  limits:
+    memory: "2Gi"
+    cpu: "1000m"

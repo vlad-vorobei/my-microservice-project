@@ -1,0 +1,35 @@
+global:
+  domain: argocd.local
+
+server:
+  service:
+    type: LoadBalancer
+    port: 80
+  extraArgs:
+    - --insecure
+  config:
+    url: http://argocd.local
+    application.instanceLabelKey: argocd.argoproj.io/instance
+
+configs:
+  secret:
+    argocdServerAdminPassword: ${argocd_admin_password}
+    argocdServerAdminPasswordMtime: "2023-01-01T00:00:00Z"
+
+controller:
+  metrics:
+    enabled: true
+
+repoServer:
+  metrics:
+    enabled: true
+
+applicationSet:
+  enabled: true
+  metrics:
+    enabled: true
+
+notifications:
+  enabled: true
+  metrics:
+    enabled: true

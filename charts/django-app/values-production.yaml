@@ -1,0 +1,19 @@
+image:
+  repository: 332746778137.dkr.ecr.us-west-2.amazonaws.com/lesson-7-ecr
+  tag: "latest"
+
+env:
+  DEBUG: "False"
+  ENVIRONMENT: "production"
+  VERSION: "1.0.0"
+  SECRET_KEY: "your-secret-key-here"
+  ALLOWED_HOSTS: "django-app.local,localhost"
+
+ingress:
+  enabled: true
+  className: "nginx"
+  hosts:
+    - host: django-app.local
+      paths:
+        - path: /
+          pathType: Prefix

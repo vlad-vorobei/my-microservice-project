@@ -1,13 +1,17 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Release.Name }}-django
+  name: {{ include "django-app.fullname" . }}
   labels:
-    app: {{ .Release.Name }}-django
+    {{- include "django-app.labels" . | nindent 4 }}
 spec:
   type: {{ .Values.service.type }}
-  selector:
-    app: {{ .Release.Name }}-django
   ports:
-    - port: 80
-      targetPort: {{ .Values.service.port }}
+    - port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.targetPort }}
+      protocol: TCP
+      name: http
+  selector:
+    {{- include "django-app.selectorLabels" . | nindent 4 }}
+
+
