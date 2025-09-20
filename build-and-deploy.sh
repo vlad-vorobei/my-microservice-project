@@ -240,5 +240,3 @@ show_access_info
 echo -e "\n${GREEN}🎉 Django app build and deployment successful!${NC}"
 echo "=================================="
 echo -e "${BLUE}Your Django microservice is now running on EKS!${NC}"
-
-

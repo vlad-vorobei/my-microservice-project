@@ -17,11 +17,93 @@ DOCKER_IMAGE_TAG="latest"
 S3_BUCKET_NAME="super-tf-state-bucket-nomad-goit-lesson-5-vlad-2025"
 DYNAMODB_TABLE="terraform-locks"
 
+# Database configuration (optional)
+CREATE_DATABASE="false"
+USE_AURORA="false"
+DB_ENGINE="postgres"
+DB_PASSWORD="changeme123!"
+
+# Skip steps configuration
+SKIP_STEPS=""
+
+# Function to check if a step should be skipped
+should_skip_step() {
+    local step=$1
+    if [[ ",$SKIP_STEPS," == *",$step,"* ]]; then
+        return 0  # Skip this step
+    else
+        return 1  # Don't skip this step
+    fi
+}
+
+# Function to parse command line arguments
+parse_arguments() {
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --with-database)
+                CREATE_DATABASE="true"
+                shift
+                ;;
+            --aurora)
+                USE_AURORA="true"
+                shift
+                ;;
+            --mysql)
+                DB_ENGINE="mysql"
+                shift
+                ;;
+            --postgres)
+                DB_ENGINE="postgres"
+                shift
+                ;;
+            --db-password)
+                DB_PASSWORD="$2"
+                shift 2
+                ;;
+            --skip)
+                SKIP_STEPS="$2"
+                shift 2
+                ;;
+            *)
+                echo "Unknown option: $1"
+                echo "Usage: $0 [--with-database] [--aurora] [--mysql|--postgres] [--db-password PASSWORD] [--skip STEPS]"
+                echo ""
+                echo "Database options:"
+                echo "  --with-database     Enable database creation"
+                echo "  --aurora           Use Aurora cluster (default: standard RDS)"
+                echo "  --mysql            Use MySQL engine (default: postgres)"
+                echo "  --postgres         Use PostgreSQL engine"
+                echo "  --db-password PWD  Set database password (default: changeme123!)"
+                echo ""
+                echo "Skip options:"
+                echo "  --skip STEPS       Skip deployment steps (comma-separated)"
+                echo "                     Available steps: foundation,kubernetes,applications"
+                echo ""
+                echo "Examples:"
+                echo "  $0 --with-database --postgres"
+                echo "  $0 --with-database --aurora --mysql --db-password mypass123"
+                echo "  $0 --skip foundation,kubernetes"
+                echo "  $0 --skip applications"
+                echo "  $0 --with-database --postgres --skip foundation"
+                exit 1
+                ;;
+        esac
+    done
+}
+
 # Function to print header
 print_header() {
     echo -e "${BLUE}================================${NC}"
     echo -e "${BLUE}  Complete Infrastructure Deployment${NC}"
     echo -e "${BLUE}================================${NC}"
+    
+    if [ "$CREATE_DATABASE" = "true" ]; then
+        echo -e "${CYAN}📊 Database Configuration:${NC}"
+        echo "  Engine: $DB_ENGINE"
+        echo "  Type: $([ "$USE_AURORA" = "true" ] && echo "Aurora Cluster" || echo "Standard RDS")"
+        echo "  Password: [HIDDEN]"
+        echo
+    fi
 }
 
 # Function to print step
@@ -307,6 +389,42 @@ get_argocd_url() {
     fi
 }
 
+# Function to get database information
+get_database_info() {
+    if [ "$CREATE_DATABASE" = "true" ]; then
+        echo -e "\n${CYAN}🗄️  Database Access:${NC}"
+        
+        cd "03-applications" || return
+        
+        DB_ENDPOINT=$(terraform output -raw database_endpoint 2>/dev/null)
+        DB_PORT=$(terraform output -raw database_port 2>/dev/null)
+        DB_NAME=$(terraform output -raw database_name 2>/dev/null)
+        
+        if [ -n "$DB_ENDPOINT" ]; then
+            echo -e "${GREEN}✅ Database created successfully!${NC}"
+            echo "🗄️  Database Type: $([ "$USE_AURORA" = "true" ] && echo "Aurora Cluster" || echo "Standard RDS")"
+            echo "🗄️  Engine: $DB_ENGINE"
+            echo "🗄️  Endpoint: $DB_ENDPOINT"
+            echo "🗄️  Port: $DB_PORT"
+            echo "🗄️  Database: $DB_NAME"
+            echo "🗄️  Username: dbadmin"
+            echo "🗄️  Password: [Use the password you set]"
+            
+            if [ "$DB_ENGINE" = "postgres" ]; then
+                echo -e "\n${CYAN}Connection example:${NC}"
+                echo "psql -h $DB_ENDPOINT -U dbadmin -d $DB_NAME"
+            else
+                echo -e "\n${CYAN}Connection example:${NC}"
+                echo "mysql -h $DB_ENDPOINT -u dbadmin -p $DB_NAME"
+            fi
+        else
+            echo -e "${YELLOW}⚠️  Database endpoint not yet available${NC}"
+        fi
+        
+        cd - >/dev/null || return
+    fi
+}
+
 # Function to show access information
 show_access_info() {
     print_step "7" "Access Information"
@@ -319,6 +437,9 @@ show_access_info() {
     
     # Show ArgoCD URL
     get_argocd_url
+    
+    # Show database info if created
+    get_database_info
     
     echo -e "\n${CYAN}📊 Monitoring Commands:${NC}"
     echo "Pods: kubectl get pods"
@@ -336,20 +457,35 @@ show_access_info() {
     echo "2. Access your applications using the URLs above"
     echo "3. Check service status: kubectl get svc"
     echo "4. Check pod status: kubectl get pods"
+    
+    if [ "$CREATE_DATABASE" = "true" ]; then
+        echo "5. Connect to your database using the credentials above"
+    fi
 }
 
 # Main execution
+parse_arguments "$@"
 print_header
 
 # Check prerequisites
 check_prerequisites
 
 # Deploy infrastructure layers
-deploy_infrastructure_layer "Foundation Layer" "01-foundation"
-deploy_infrastructure_layer "Kubernetes Layer" "02-kubernetes"
+if ! should_skip_step "foundation"; then
+    deploy_infrastructure_layer "Foundation Layer" "01-foundation"
+else
+    echo -e "${YELLOW}⏭️  Skipping Foundation Layer deployment${NC}"
+fi
+
+if ! should_skip_step "kubernetes"; then
+    deploy_infrastructure_layer "Kubernetes Layer" "02-kubernetes"
+else
+    echo -e "${YELLOW}⏭️  Skipping Kubernetes Layer deployment${NC}"
+fi
 
 # Deploy Applications Layer with variables
-print_step "2" "Deploying Applications Layer"
+if ! should_skip_step "applications"; then
+    print_step "2" "Deploying Applications Layer"
 
 cd "03-applications" || exit 1
 
@@ -361,6 +497,10 @@ terraform plan \
     -var="jenkins_admin_password=admin123" \
     -var="argocd_admin_password=admin123" \
     -var="github_repo_url=https://github.com/vlad-vorobei/my-microservice-project" \
+    -var="create_database=$CREATE_DATABASE" \
+    -var="use_aurora=$USE_AURORA" \
+    -var="db_engine=$DB_ENGINE" \
+    -var="db_password=$DB_PASSWORD" \
     -out=tfplan
 
 echo "Applying deployment..."
@@ -378,6 +518,9 @@ else
 fi
 
 cd - || exit 1
+else
+    echo -e "${YELLOW}⏭️  Skipping Applications Layer deployment${NC}"
+fi
 
 # Build and push Docker image
 build_and_push_image

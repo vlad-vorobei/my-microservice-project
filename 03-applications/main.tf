@@ -20,6 +20,16 @@ provider "aws" {
   region = var.aws_region
 }
 
+# Get foundation layer information
+data "terraform_remote_state" "foundation" {
+  backend = "s3"
+  config = {
+    bucket = "super-tf-state-bucket-nomad-goit-lesson-5-vlad-2025"
+    key    = "01-foundation/terraform.tfstate"
+    region = "us-west-2"
+  }
+}
+
 # Get EKS cluster information from kubernetes layer
 data "terraform_remote_state" "kubernetes" {
   backend = "s3"
@@ -32,7 +42,7 @@ data "terraform_remote_state" "kubernetes" {
 
 # Get EKS cluster auth
 data "aws_eks_cluster_auth" "cluster" {
-  name = data.terraform_remote_state.kubernetes.outputs.eks_cluster_id
+  name = data.terraform_remote_state.kubernetes.outputs.eks_cluster_name
 }
 
 # Kubernetes provider
@@ -113,6 +123,65 @@ variable "argocd_admin_password" {
 variable "github_repo_url" {
   description = "GitHub repository URL for ArgoCD"
   type        = string
+}
+
+# RDS Database variables
+variable "create_database" {
+  description = "Whether to create a database (true/false)"
+  type        = bool
+  default     = false
+}
+
+variable "use_aurora" {
+  description = "Use Aurora cluster (true) or standard RDS (false)"
+  type        = bool
+  default     = false
+}
+
+variable "db_engine" {
+  description = "Database engine (mysql or postgres)"
+  type        = string
+  default     = "postgres"
+}
+
+variable "db_password" {
+  description = "Database password"
+  type        = string
+  sensitive   = true
+  default     = "changeme123!"
+}
+
+# Simple RDS Database (optional)
+module "database" {
+  count  = var.create_database ? 1 : 0
+  source = "./modules/rds"
+
+  use_aurora     = var.use_aurora
+  name_prefix    = "lesson7-db"
+  
+  engine         = var.db_engine
+  engine_version = var.db_engine == "postgres" ? "15.7" : "8.0.35"
+  instance_class = var.use_aurora ? "db.r6g.large" : "db.t3.micro"
+  
+  db_name        = "appdb"
+  username       = "dbadmin"
+  password       = var.db_password
+  
+  vpc_id         = data.terraform_remote_state.foundation.outputs.vpc_id
+  subnet_ids     = data.terraform_remote_state.foundation.outputs.private_subnet_ids
+  
+  # Allow access from VPC
+  allowed_cidr_blocks = [data.terraform_remote_state.foundation.outputs.vpc_cidr_block]
+  
+  # Simple configuration for learning
+  allocated_storage       = 20
+  backup_retention_period = 1
+  deletion_protection     = false
+  
+  tags = {
+    Environment = "lesson-7"
+    Project     = "microservice"
+  }
 }
 
 

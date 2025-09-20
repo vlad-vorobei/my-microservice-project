@@ -22,13 +22,14 @@ Project/
 │   └── modules/
 │       ├── ecr/            # Container registry
 │       └── eks/            # Kubernetes cluster + EBS CSI
-├── 03-applications/        # Layer 3: Jenkins + ArgoCD
-│   ├── main.tf             # CI/CD tools
+├── 03-applications/        # Layer 3: Jenkins + ArgoCD + RDS
+│   ├── main.tf             # CI/CD tools + Database
 │   ├── backend.tf          # S3 backend
 │   ├── outputs.tf          # Application outputs
 │   └── modules/
 │       ├── jenkins/        # Jenkins Helm chart
-│       └── argo_cd/        # ArgoCD Helm chart
+│       ├── argo_cd/        # ArgoCD Helm chart
+│       └── rds/            # Universal RDS module
 ├── django-app/             # Django application
 │   ├── app/                # Django app code
 │   ├── myproject/          # Django project settings
@@ -65,7 +66,7 @@ Project/
 This will deploy:
 - Foundation layer (S3, VPC, DynamoDB)
 - Kubernetes layer (ECR, EKS, EBS CSI)
-- Applications layer (Jenkins, ArgoCD)
+- Applications layer (Jenkins, ArgoCD, optional RDS database)
 - Django app with public AWS access
 
 ### Deploy Only Application (if infrastructure exists)
@@ -125,6 +126,7 @@ kubectl port-forward svc/django-app 8000:80
 - **Django App** - Containerized web application with public AWS access
 - **Jenkins** - CI/CD pipeline management (v2.462.3-jdk17)
 - **ArgoCD** - GitOps continuous deployment
+- **RDS Database** - Universal database module (Aurora or standard RDS)
 - **Helm Chart** - Kubernetes deployment configuration
 - **LoadBalancer Service** - AWS LoadBalancer for external access
 - **Ingress** - ALB Ingress for advanced routing
@@ -177,6 +179,43 @@ kubectl scale deployment django-app --replicas=3
 ```bash
 # After making changes to django-app/
 ./build-and-deploy.sh
+```
+
+## Database Module (RDS)
+
+The project includes a universal RDS module that can create either Aurora clusters or standard RDS instances.
+
+### Enable Database
+To deploy with a database, use these simple commands:
+
+```bash
+# Deploy with PostgreSQL database
+./deploy.sh --with-database --postgres
+
+# Deploy with MySQL database  
+./deploy.sh --with-database --mysql
+
+# Deploy with Aurora PostgreSQL cluster
+./deploy.sh --with-database --aurora --postgres
+
+# Deploy with custom password
+./deploy.sh --with-database --postgres --db-password "mySecurePassword123"
+```
+
+### Database Features
+- **Conditional Creation**: `use_aurora=true` creates Aurora cluster, `use_aurora=false` creates standard RDS
+- **Multi-Engine Support**: PostgreSQL, MySQL
+- **Auto-Configuration**: Subnet groups, security groups, parameter groups created automatically
+- **Simple Setup**: Minimal variables needed for basic deployment
+
+### Database Access
+```bash
+# Get database endpoint
+terraform output database_endpoint
+
+# Connect to database (example)
+psql -h <endpoint> -U dbadmin -d appdb
+mysql -h <endpoint> -u dbadmin -p appdb
 ```
 
 ## Development

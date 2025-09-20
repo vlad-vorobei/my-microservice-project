@@ -31,4 +31,20 @@ output "argocd_server_port" {
   value       = module.argo_cd.argocd_server_port
 }
 
+# Database outputs (only if database is created)
+output "database_endpoint" {
+  description = "Database endpoint"
+  value       = var.create_database ? module.database[0].endpoint : null
+}
+
+output "database_port" {
+  description = "Database port"
+  value       = var.create_database ? module.database[0].port : null
+}
+
+output "database_name" {
+  description = "Database name"
+  value       = var.create_database ? module.database[0].database_name : null
+}
+
 

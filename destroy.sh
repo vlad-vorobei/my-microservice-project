@@ -135,6 +135,90 @@ wait_for_deletion() {
     wait_for_deletion "EKS cluster" "$CLUSTER_NAME" "aws eks describe-cluster --name $CLUSTER_NAME --region $AWS_REGION"
 }
 
+# Function to delete RDS resources
+delete_rds_resources() {
+    print_status "🗑️  Deleting RDS Resources"
+    print_status "========================="
+    
+    # Delete RDS instances with lesson7-db prefix
+    rds_instances=$(aws rds describe-db-instances --region "$AWS_REGION" --query 'DBInstances[?contains(DBInstanceIdentifier, `lesson7-db`)].DBInstanceIdentifier' --output text 2>/dev/null)
+    
+    if [ -n "$rds_instances" ]; then
+        for instance_id in $rds_instances; do
+            print_info "Deleting RDS instance: $instance_id"
+            aws rds delete-db-instance --db-instance-identifier "$instance_id" --skip-final-snapshot --region "$AWS_REGION" >/dev/null 2>&1
+            
+            # Wait for instance deletion
+            wait_for_deletion "RDS instance" "$instance_id" "aws rds describe-db-instances --db-instance-identifier $instance_id --region $AWS_REGION"
+        done
+    else
+        print_info "No RDS instances with 'lesson7-db' prefix found"
+    fi
+    
+    # Delete Aurora clusters with lesson7-db prefix
+    aurora_clusters=$(aws rds describe-db-clusters --region "$AWS_REGION" --query 'DBClusters[?contains(DBClusterIdentifier, `lesson7-db`)].DBClusterIdentifier' --output text 2>/dev/null)
+    
+    if [ -n "$aurora_clusters" ]; then
+        for cluster_id in $aurora_clusters; do
+            # Delete cluster instances first
+            cluster_instances=$(aws rds describe-db-cluster-members --db-cluster-identifier "$cluster_id" --region "$AWS_REGION" --query 'DBClusterMembers[].DBInstanceIdentifier' --output text 2>/dev/null)
+            
+            if [ -n "$cluster_instances" ]; then
+                for instance_id in $cluster_instances; do
+                    print_info "Deleting Aurora instance: $instance_id"
+                    aws rds delete-db-instance --db-instance-identifier "$instance_id" --region "$AWS_REGION" >/dev/null 2>&1
+                done
+                
+                # Wait for instances to be deleted
+                for instance_id in $cluster_instances; do
+                    wait_for_deletion "Aurora instance" "$instance_id" "aws rds describe-db-instances --db-instance-identifier $instance_id --region $AWS_REGION"
+                done
+            fi
+            
+            # Delete cluster
+            print_info "Deleting Aurora cluster: $cluster_id"
+            aws rds delete-db-cluster --db-cluster-identifier "$cluster_id" --skip-final-snapshot --region "$AWS_REGION" >/dev/null 2>&1
+            
+            # Wait for cluster deletion
+            wait_for_deletion "Aurora cluster" "$cluster_id" "aws rds describe-db-clusters --db-cluster-identifier $cluster_id --region $AWS_REGION"
+        done
+    else
+        print_info "No Aurora clusters with 'lesson7-db' prefix found"
+    fi
+    
+    # Delete DB subnet groups
+    subnet_groups=$(aws rds describe-db-subnet-groups --region "$AWS_REGION" --query 'DBSubnetGroups[?contains(DBSubnetGroupName, `lesson7-db`)].DBSubnetGroupName' --output text 2>/dev/null)
+    
+    if [ -n "$subnet_groups" ]; then
+        for sg_name in $subnet_groups; do
+            print_info "Deleting DB subnet group: $sg_name"
+            aws rds delete-db-subnet-group --db-subnet-group-name "$sg_name" --region "$AWS_REGION" >/dev/null 2>&1
+        done
+    fi
+    
+    # Delete parameter groups
+    param_groups=$(aws rds describe-db-parameter-groups --region "$AWS_REGION" --query 'DBParameterGroups[?contains(DBParameterGroupName, `lesson7-db`)].DBParameterGroupName' --output text 2>/dev/null)
+    
+    if [ -n "$param_groups" ]; then
+        for pg_name in $param_groups; do
+            print_info "Deleting DB parameter group: $pg_name"
+            aws rds delete-db-parameter-group --db-parameter-group-name "$pg_name" --region "$AWS_REGION" >/dev/null 2>&1
+        done
+    fi
+    
+    # Delete cluster parameter groups
+    cluster_param_groups=$(aws rds describe-db-cluster-parameter-groups --region "$AWS_REGION" --query 'DBClusterParameterGroups[?contains(DBClusterParameterGroupName, `lesson7-db`)].DBClusterParameterGroupName' --output text 2>/dev/null)
+    
+    if [ -n "$cluster_param_groups" ]; then
+        for cpg_name in $cluster_param_groups; do
+            print_info "Deleting DB cluster parameter group: $cpg_name"
+            aws rds delete-db-cluster-parameter-group --db-cluster-parameter-group-name "$cpg_name" --region "$AWS_REGION" >/dev/null 2>&1
+        done
+    fi
+    
+    print_success "RDS resources cleanup completed"
+}
+
 # Function to delete ECR repository
 delete_ecr_resources() {
     print_status "🗑️  Deleting ECR Resources"
@@ -211,6 +295,19 @@ delete_vpc_resources() {
             # Wait for NAT gateways to be deleted
             print_info "Waiting for NAT gateways to be deleted..."
             sleep 60
+        fi
+        
+        # Delete Elastic IPs associated with lesson-7 project
+        print_info "Checking for project Elastic IPs..."
+        elastic_ips=$(aws ec2 describe-addresses --region "$AWS_REGION" --query 'Addresses[?Tags[?Key==`Environment` && Value==`lesson-7`]].AllocationId' --output text 2>/dev/null)
+        if [ -n "$elastic_ips" ]; then
+            for eip_id in $elastic_ips; do
+                print_info "Releasing Elastic IP: $eip_id"
+                aws ec2 release-address --allocation-id "$eip_id" --region "$AWS_REGION" >/dev/null 2>&1
+            done
+            print_success "Project Elastic IPs released"
+        else
+            print_info "No project Elastic IPs found"
         fi
         
         # Delete Internet Gateway
@@ -366,6 +463,15 @@ verify_cleanup() {
         print_success "No IAM roles found"
     fi
     
+    # Check Elastic IPs
+    local eips=$(aws ec2 describe-addresses --region "$AWS_REGION" --query 'Addresses[?Tags[?Key==`Environment` && Value==`lesson-7`]].AllocationId' --output text 2>/dev/null)
+    if [ -n "$eips" ]; then
+        print_error "Elastic IPs still exist: $eips"
+        ((errors++))
+    else
+        print_success "No project Elastic IPs found"
+    fi
+    
     if [ $errors -eq 0 ]; then
         print_success "🎉 All AWS resources have been deleted successfully!"
         return 0
@@ -402,6 +508,9 @@ main() {
     
     # Delete resources in order
     delete_kubernetes_apps
+    echo
+    
+    delete_rds_resources
     echo
     
     delete_eks_resources

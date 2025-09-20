@@ -29,5 +29,3 @@ def api(request):
             '/api'
         ]
     })
-
-
